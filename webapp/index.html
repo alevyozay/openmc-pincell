@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pin-cell reactor explorer</title>
+<meta name="claude:search" content="An interactive explorer for a pressurised water reactor fuel pin, built on precomputed OpenMC Monte Carlo results. Move sliders for uranium enrichment and rod spacing to see the neutron multiplication factor, a glowing heat map of slow neutrons in a 3 by 3 fuel lattice, and the moderation curve. A second panel animates real neutron histories slowing down in water. Dark reactor-pool look with Cherenkov blue and fuel orange.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#04131f;--deep:#071d2e;--panel:#0b2638;--line:#1d4257;--ink:#e6f3fb;--mute:#8fb3c8;--blue:#3fb8ff;--fuel:#ff8a3d;--hot:#ffd166}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Archivo,Inter,sans-serif;line-height:1.05;margin:0}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button{font:600 15px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}
+button:hover{border-color:var(--blue)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:radial-gradient(120% 140% at 20% 0%,#0d3a57 0%,var(--bg) 60%)}
+header h1{font-size:clamp(32px,4.6vw,52px);font-weight:800}
+header p{color:var(--mute);max-width:68ch;margin:12px 0 0}
+.lab{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start;margin-top:clamp(20px,3vw,36px)}
+@media(max-width:860px){.lab{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:#020a11;border:1px solid var(--line);border-radius:16px;overflow:hidden;aspect-ratio:1}
+.stage canvas{width:100%;height:100%;display:block}
+.cap{font-size:14px;color:var(--mute);margin:10px 2px 0}
+.ctl label{display:flex;justify-content:space-between;font-weight:600;margin-top:18px}
+.ctl label b{color:var(--hot);font-family:Archivo,sans-serif;font-size:20px}
+input[type=range]{width:100%;height:44px;accent-color:var(--blue)}
+.ticks{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:-6px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.read{margin-top:22px;padding:18px 20px;background:var(--deep);border:1px solid var(--line);border-radius:16px}
+.read .k{font-family:Archivo,sans-serif;font-weight:800;font-size:clamp(44px,6vw,64px);line-height:1;color:var(--ink)}
+.read .k small{font-size:18px;color:var(--mute);font-weight:600;white-space:nowrap;display:inline-block}
+.stats{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:8px;color:var(--mute);font-size:15px}
+.stats b{color:var(--ink)}
+.zone{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:15px}
+.zone.under{background:#0e3350;color:#bfe6ff}
+.zone.over{background:#4a1a12;color:#ffd2c2}
+#curve{width:100%;height:260px;display:block;margin-top:18px}
+</style>
+<header class="band">
+ <div class="wrap">
+  <h1>Pin-cell reactor explorer</h1>
+  <p>One fuel rod from a pressurised water reactor, simulated with the OpenMC Monte Carlo code. Change the uranium enrichment and the spacing between rods, and watch how the water around them decides whether the chain reaction grows.</p>
+  <div class="lab">
+   <div><div class="stage"><canvas id="lat"></canvas></div><p class="cap" id="latcap">Slow-neutron flux across the fuel lattice; the dashed square is the one simulated cell. Bright = many slow neutrons (water), dark = fuel absorbing them.</p></div>
+   <div class="ctl">
+    <label for="enr">Uranium-235 enrichment <b id="enrv">4.0%</b></label>
+    <input type="range" id="enr" min="0" max="6" step="1" value="4">
+    <div class="ticks"><span>2%</span><span>3.5%</span><span>5%</span></div>
+    <label for="pit">Rod spacing (pitch) <b id="pitv">1.26 cm</b></label>
+    <input type="range" id="pit" min="0" max="11" step="1" value="3">
+    <div class="ticks"><span>1.0 cm · tight</span><span>2.0 cm · wide</span></div>
+    <div class="presets">
+     <button id="pwr" type="button">Real PWR: 4%, 1.26 cm</button>
+     <button id="opt" type="button">Jump to peak k</button>
+    </div>
+    <div class="read">
+     <div class="k" id="kv">–</div>
+     <div class="stats" id="stats"></div>
+     <div class="zone" id="zone"></div>
+    </div>
+   </div>
+  </div>
+  <svg id="curve" role="img" aria-label="k-infinity against water-to-fuel ratio"></svg>
+ </div>
+</header>
+
+<style>
+.life{background:var(--deep)}
+.life h2{font-size:clamp(28px,3.4vw,40px);font-weight:800}
+.life p{color:var(--mute);max-width:70ch}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(18px,3vw,40px);margin-top:20px;align-items:start}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.box{background:#020a11;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+#trk{width:100%;aspect-ratio:1;display:block}
+#en{width:100%;aspect-ratio:1.15;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;color:var(--mute);font-size:15px}
+.scale{height:12px;border-radius:6px;flex:1 1 200px;background:linear-gradient(90deg,#30123b,#4662d7,#36aaf9,#1ae4b6,#72fe5e,#c8ef34,#faba39,#f66b19,#ca2a04)}
+</style>
+<section class="band life">
+ <div class="wrap">
+  <h2>Life of a neutron</h2>
+  <p>Real neutron histories recorded by OpenMC in the standard 4% PWR cell. Each neutron is born fast in the fuel, bounces off hydrogen in the water and loses energy, then is absorbed, usually back in the fuel. Colour shows its energy; a cross marks where it was absorbed.</p>
+  <div class="two">
+   <div><div class="box"><canvas id="trk"></canvas></div>
+    <div class="bar"><button id="play" type="button">Pause</button><button id="again" type="button">Restart</button><span id="alive"></span></div></div>
+   <div><div class="box"><canvas id="en"></canvas></div>
+    <div class="bar"><span>slow · 0.01 eV</span><span class="scale"></span><span>fast · 10 MeV</span></div></div>
+  </div>
+ </div>
+</section>
+
+<style>
+.how{background:var(--bg)}
+.how .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:clamp(18px,3vw,36px)}
+.how h3{font-family:Archivo,sans-serif;font-size:20px;margin:0 0 6px}
+.how p{color:var(--mute);margin:0}
+.how strong{color:var(--ink)}
+footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);margin-top:28px;padding-top:16px}
+</style>
+<section class="band how">
+ <div class="wrap">
+  <div class="cols">
+   <div><h3>Why water is the safety lever</h3><p>Fission neutrons are born fast; U-235 splits best with slow ones, and hydrogen in water slows them. Too little water and neutrons stay fast; too much and the water itself starts absorbing them, so <strong>k rises, peaks and falls</strong>. Real PWRs sit on the left side: if water boils away, k drops and the reaction slows itself.</p></div>
+   <div><h3>What k-infinity means</h3><p>k is the number of neutrons in one generation per neutron in the last, for an endless lattice with no leakage and no control rods or boron. k above 1 means the reaction grows. A real core uses boron and control rods to hold the whole reactor at exactly k = 1.</p></div>
+   <div><h3>How the numbers were made</h3><p id="meth">Each point is a full OpenMC eigenvalue run of a UO₂ pin with Zircaloy cladding in water at 565 K, with reflective walls. Uncertainties shown are 1σ. Results are precomputed, so this page works offline.</p></div>
+  </div>
+  <footer>Built by Alev Yozay, energy technology student at LUT University, with OpenMC and Python.</footer>
+ </div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const STOPS = [[0,'#000004'],[0.15,'#1b0c41'],[0.3,'#4a0c6b'],[0.45,'#781c6d'],[0.6,'#a52c60'],[0.72,'#cf4446'],[0.84,'#ed6925'],[0.93,'#fb9b06'],[1,'#fcffa4']];
+const TURBO = ['#30123b','#4662d7','#36aaf9','#1ae4b6','#72fe5e','#c8ef34','#faba39','#f66b19','#ca2a04'];
+const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
+const lerp = (a,b,t) => a.map((v,i) => v + (b[i]-v)*t);
+function ramp(stops, t) {
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) {
+    const [t0,c0] = stops[i-1], [t1,c1] = stops[i];
+    return lerp(hex(c0), hex(c1), (t - t0) / (t1 - t0));
+  }
+  return hex(stops[stops.length-1][1]);
+}
+const turboStops = TURBO.map((c,i) => [i/(TURBO.length-1), c]);
+const eCol = E => { const c = ramp(turboStops, (Math.log10(E) + 2) / 9); return `rgb(${c.map(Math.round)})`; };
+
+let D, E_LIST, P_LIST, vmin, vmax, tiles = {};
+const st = { e: 4, p: 3 };
+
+function caseAt(ei, pi) { return D.cases[ei * P_LIST.length + pi]; }
+
+function tileFor(c) {
+  const key = c.e + '_' + c.p;
+  if (tiles[key]) return tiles[key];
+  const n = D.meta.mesh, cv = document.createElement('canvas');
+  cv.width = cv.height = n;
+  const g = cv.getContext('2d'), img = g.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const v = c.map[j * n + i], col = ramp(STOPS, (v - vmin) / (vmax - vmin));
+    const o = ((n - 1 - j) * n + i) * 4;
+    img.data[o] = col[0]; img.data[o+1] = col[1]; img.data[o+2] = col[2]; img.data[o+3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return tiles[key] = cv;
+}
+
+function sizeCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  return cv.getContext('2d');
+}
+
+function drawLattice() {
+  const cv = $('lat'), g = sizeCanvas(cv), W = cv.width, c = caseAt(st.e, st.p);
+  g.fillStyle = '#020a11'; g.fillRect(0, 0, W, W);
+  const pmax = P_LIST[P_LIST.length - 1], s = W / (3.1 * pmax), p = c.p * s, mid = W / 2;
+  const tile = tileFor(c), fr = D.meta.fuel_r * s, cr = D.meta.clad_or * s, nr = Math.ceil(W / p / 2) + 1;
+  g.imageSmoothingEnabled = true;
+  for (let a = -nr; a <= nr; a++) for (let b = -nr; b <= nr; b++) {
+    const x = mid + a * p, y = mid + b * p;
+    g.drawImage(tile, x - p/2, y - p/2, p, p);
+    g.lineWidth = Math.max(1, W / 400);
+    g.strokeStyle = 'rgba(230,243,251,.85)'; g.beginPath(); g.arc(x, y, cr, 0, 7); g.stroke();
+    g.setLineDash([3, 3]); g.strokeStyle = 'rgba(63,184,255,.9)'; g.beginPath(); g.arc(x, y, fr, 0, 7); g.stroke(); g.setLineDash([]);
+  }
+  g.strokeStyle = 'rgba(255,209,102,.7)'; g.setLineDash([6, 5]); g.strokeRect(mid - p/2, mid - p/2, p, p); g.setLineDash([]);
+}
+
+function peakIndex(ei) {
+  let best = 0;
+  P_LIST.forEach((_, pi) => { if (caseAt(ei, pi).k > caseAt(ei, best).k) best = pi; });
+  return best;
+}
+
+function drawCurve() {
+  const svg = $('curve'), W = svg.clientWidth, H = svg.clientHeight;
+  const L = 52, R = 14, T = 16, B = 40;
+  const xs = P_LIST.map((_, pi) => caseAt(0, pi).mfr), ks = D.cases.map(c => c.k);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ks) - 0.02, y1 = Math.max(...ks) + 0.02;
+  const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
+  const pk = peakIndex(st.e), xp = X(xs[pk]);
+  let h = `<rect x="${L}" y="${T}" width="${xp - L}" height="${H-T-B}" fill="#0e3350" opacity=".55"/>`
+        + `<rect x="${xp}" y="${T}" width="${W - R - xp}" height="${H-T-B}" fill="#4a1a12" opacity=".55"/>`;
+  for (let k = Math.ceil(y0 * 10) / 10; k <= y1; k += 0.1) h += `<line x1="${L}" x2="${W-R}" y1="${Y(k)}" y2="${Y(k)}" stroke="#1d4257"/><text x="${L-8}" y="${Y(k)+4}" text-anchor="end" fill="#8fb3c8" font-size="13">${k.toFixed(1)}</text>`;
+  for (let m = Math.ceil(x0); m <= x1; m++) h += `<text x="${X(m)}" y="${H-B+18}" text-anchor="middle" fill="#8fb3c8" font-size="13">${m}</text>`;
+  h += `<text x="${(L + W - R)/2}" y="${H-4}" text-anchor="middle" fill="#8fb3c8" font-size="13">water-to-fuel volume ratio (more water →)</text>`;
+  h += `<text x="${L+8}" y="${T+18}" fill="#bfe6ff" font-size="13">under-moderated: safe side</text>`;
+  if (W - R - xp > 150) h += `<text x="${W-R-8}" y="${H-B-8}" text-anchor="end" fill="#ffd2c2" font-size="13">over-moderated</text>`;
+  const xr = X(caseAt(0, P_LIST.indexOf(1.26)).mfr);
+  h += `<line x1="${xr}" x2="${xr}" y1="${T}" y2="${H-B}" stroke="#55efc4" stroke-dasharray="3 4"/><text x="${xr+6}" y="${H-B-8}" fill="#55efc4" font-size="13">real PWR</text>`;
+  E_LIST.forEach((_, ei) => {
+    const pts = P_LIST.map((_, pi) => `${X(caseAt(ei, pi).mfr)},${Y(caseAt(ei, pi).k)}`).join(' ');
+    const on = ei === st.e;
+    h += `<polyline points="${pts}" fill="none" stroke="${on ? '#ffd166' : '#3fb8ff'}" stroke-width="${on ? 3 : 1.2}" opacity="${on ? 1 : .35}"/>`;
+    if (!on && ei % 2 === 0) { const c = caseAt(ei, P_LIST.length - 1); h += `<text x="${X(c.mfr) - 4}" y="${Y(c.k) - 5}" text-anchor="end" fill="#8fb3c8" font-size="12" opacity=".8">${E_LIST[ei]}%</text>`; }
+  });
+  const c = caseAt(st.e, st.p);
+  h += `<circle cx="${X(c.mfr)}" cy="${Y(c.k)}" r="9" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="${X(c.mfr)}" cy="${Y(c.k)}" r="4" fill="#ffd166"/>`;
+  h += `<text transform="translate(14 ${(T + H - B)/2}) rotate(-90)" text-anchor="middle" fill="#8fb3c8" font-size="13">k-infinity</text>`;
+  svg.innerHTML = h;
+}
+
+function update() {
+  const c = caseAt(st.e, st.p);
+  $('enrv').textContent = E_LIST[st.e].toFixed(1) + '%';
+  $('pitv').textContent = P_LIST[st.p].toFixed(2) + ' cm';
+  $('kv').innerHTML = `k∞ = ${c.k.toFixed(4)} <small>± ${c.s.toFixed(4)}</small>`;
+  const rho = (c.k - 1) / c.k * 1e5;
+  $('stats').innerHTML = `<span>water : fuel <b>${c.mfr.toFixed(2)}</b></span><span>excess reactivity <b>${Math.round(rho).toLocaleString('en')} pcm</b></span>`;
+  const pk = peakIndex(st.e), z = $('zone');
+  if (st.p < pk) { z.className = 'zone under'; z.textContent = 'Under-moderated: if water is lost, k drops and the reaction slows itself. This is the side real PWRs are designed on.'; }
+  else if (st.p > pk) { z.className = 'zone over'; z.textContent = 'Over-moderated: water is now absorbing neutrons, so losing water would raise k. Designers avoid this side.'; }
+  else { z.className = 'zone under'; z.textContent = 'Peak of the curve: the most neutron-efficient spacing for this enrichment.'; }
+  drawLattice(); drawCurve();
+}
+
+/* ---------- neutron tracks ---------- */
+let N = [], t = 0, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches, last = 0;
+const TRAIL = 0.7, SHOW = 16;
+/* on-screen speed grows with log(energy): fast neutrons streak, thermal ones crawl */
+const vis = E => 0.5 + 0.6 * Math.log10(E / 1e-3);
+function prepTracks() {
+  N = D.tracks.slice(0, SHOW).map(tr => {
+    const n = tr.E.length, coll = [], cum = [0];
+    for (let i = 1; i < n; i++) {
+      if (tr.E[i] !== tr.E[i-1]) coll.push(i);
+      const len = Math.hypot(tr.x[i] - tr.x[i-1], tr.y[i] - tr.y[i-1]);
+      cum.push(cum[i-1] + Math.max(0.015, len / vis(tr.E[i-1])));
+    }
+    if (!coll.length || coll[coll.length-1] !== n - 1) coll.push(n - 1);
+    return { ...tr, n, coll, cum };
+  });
+}
+function where(nt) {
+  if (t >= nt.cum[nt.n - 1]) return [nt.n - 1, 0];
+  let i = 0; while (nt.cum[i + 1] <= t) i++;
+  return [i, (t - nt.cum[i]) / (nt.cum[i + 1] - nt.cum[i])];
+}
+function drawTracks() {
+  const cv = $('trk'), g = sizeCanvas(cv), W = cv.width, pch = D.meta.tracks_case.p, s = W / pch, m = W / 2;
+  const P = (x, y) => [m + x * s, m - y * s];
+  g.fillStyle = '#0b3050'; g.fillRect(0, 0, W, W);
+  g.fillStyle = '#7d8a96'; g.beginPath(); g.arc(m, m, D.meta.clad_or * s, 0, 7); g.fill();
+  g.fillStyle = '#111'; g.beginPath(); g.arc(m, m, D.meta.fuel_r * s + 1, 0, 7); g.fill();
+  g.fillStyle = '#4a3016'; g.beginPath(); g.arc(m, m, D.meta.fuel_r * s, 0, 7); g.fill();
+  g.font = `${Math.round(W/34)}px Inter, sans-serif`; g.fillStyle = 'rgba(230,243,251,.75)';
+  g.fillText('UO₂ fuel', m - W*0.07, m + 4); g.fillText('water', W*0.03, W*0.06);
+  let alive = 0; g.lineCap = 'round';
+  for (const nt of N) {
+    const [i, f] = where(nt), done = t >= nt.cum[nt.n - 1];
+    for (let j = i; j >= 0; j--) {
+      const age = t - nt.cum[j + 1 <= i ? j + 1 : j];
+      if (j < i && age > TRAIL) break;
+      const a = P(nt.x[j], nt.y[j]), e = j === i && !done ? f : 1;
+      const b = P(nt.x[j] + (nt.x[j+1] - nt.x[j]) * e, nt.y[j] + (nt.y[j+1] - nt.y[j]) * e);
+      if (j >= nt.n - 1) continue;
+      g.strokeStyle = eCol(nt.E[j]); g.globalAlpha = Math.max(0.08, 1 - Math.max(0, age) / TRAIL); g.lineWidth = W / 240;
+      g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+    }
+    g.globalAlpha = 1;
+    if (done) {
+      const [x, y] = P(nt.x[nt.n-1], nt.y[nt.n-1]), r = W / 90;
+      g.strokeStyle = '#ff4d6d'; g.lineWidth = W / 300;
+      g.beginPath(); g.moveTo(x-r, y-r); g.lineTo(x+r, y+r); g.moveTo(x+r, y-r); g.lineTo(x-r, y+r); g.stroke();
+    } else {
+      alive++;
+      const a = P(nt.x[i], nt.y[i]), b = P(nt.x[i+1], nt.y[i+1]);
+      const x = a[0] + (b[0]-a[0]) * f, y = a[1] + (b[1]-a[1]) * f;
+      g.fillStyle = eCol(nt.E[i]); g.strokeStyle = '#fff'; g.lineWidth = W / 500;
+      g.beginPath(); g.arc(x, y, W / 110, 0, 7); g.fill(); g.stroke();
+    }
+  }
+  $('alive').textContent = `${alive} of ${N.length} neutrons still moving`;
+  drawEnergy();
+  return alive;
+}
+function drawEnergy() {
+  const cv = $('en'), g = sizeCanvas(cv), W = cv.width, H = cv.height;
+  const L = W * 0.13, R = W * 0.03, T = H * 0.05, B = H * 0.12;
+  const maxC = Math.max(...N.map(n => n.coll.length));
+  const X = c => L + c / maxC * (W - L - R), Y = E => T + (7.5 - Math.log10(E)) / 10.5 * (H - T - B);
+  g.fillStyle = '#020a11'; g.fillRect(0, 0, W, H);
+  g.fillStyle = 'rgba(70,98,215,.18)'; g.fillRect(L, Y(0.625), W - L - R, H - B - Y(0.625));
+  g.fillStyle = 'rgba(202,42,4,.18)'; g.fillRect(L, T, W - L - R, Y(1e5) - T);
+  const fs = Math.round(W / 42); g.font = `${fs}px Inter, sans-serif`; g.fillStyle = '#8fb3c8';
+  for (let e = -2; e <= 7; e += 1) { const y = Y(10 ** e); g.fillRect(L - 6, y, 6, 1); if (e % 2 === 0 || e === 7) g.fillText(e >= 6 ? `${10 ** (e - 6)} MeV` : e >= 3 ? `${10 ** (e - 3)} keV` : `${10 ** e} eV`, 4, y + fs / 3); }
+  g.fillStyle = '#ffd2c2'; g.fillText('fast: born in fission', L + 8, T + fs * 1.4);
+  g.fillStyle = '#bfe6ff'; g.fillText('thermal: best at splitting U-235', L + 8, H - B - fs * 0.6);
+  g.fillStyle = '#8fb3c8'; g.textAlign = 'center'; g.fillText('collisions', (L + W - R) / 2, H - fs * 0.5); g.textAlign = 'start';
+  g.lineWidth = W / 380;
+  for (const nt of N) {
+    const [i] = where(nt), fin = t >= nt.cum[nt.n - 1];
+    const done = fin ? nt.coll.length : nt.coll.filter(ci => ci <= i).length;
+    const pts = [nt.E[0], ...nt.coll.slice(0, done).map(ci => nt.E[ci])];
+    g.strokeStyle = eCol(pts[pts.length - 1]); g.globalAlpha = done === nt.coll.length ? 0.4 : 0.9;
+    g.beginPath(); pts.forEach((E, c) => c ? g.lineTo(X(c), Y(E)) : g.moveTo(X(c), Y(E))); g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  if (playing) { t += dt; if (drawTracks() === 0) t = t > 1e9 ? 0 : t, holdEnd(); }
+  requestAnimationFrame(loop);
+}
+let hold = 0;
+function holdEnd() { hold += 1; if (hold > 150) { hold = 0; t = 0; } }
+
+function init(data) {
+  D = data; E_LIST = D.meta.enrichments; P_LIST = D.meta.pitches;
+  const all = D.cases.flatMap(c => c.map).sort((a, b) => a - b);
+  vmin = all[Math.floor(all.length * 0.005)]; vmax = all[Math.floor(all.length * 0.995)];
+  $('enr').max = E_LIST.length - 1; $('pit').max = P_LIST.length - 1;
+  st.e = Math.max(0, E_LIST.indexOf(4)); st.p = Math.max(0, P_LIST.indexOf(1.26));
+  $('enr').value = st.e; $('pit').value = st.p;
+  $('meth').textContent = `Each point is a full ${D.meta.code} eigenvalue run (${D.meta.particles.toLocaleString('en')} neutrons × ${D.meta.batches} batches) of a UO₂ pin with Zircaloy cladding in water at 565 K, reflective walls, ${D.meta.library || 'ENDF/B'} nuclear data. Uncertainties are 1σ. Results are precomputed, so the page needs no server.`;
+  prepTracks(); update(); drawTracks();
+  requestAnimationFrame(loop);
+}
+
+$('enr').addEventListener('input', e => { st.e = +e.target.value; update(); });
+$('pit').addEventListener('input', e => { st.p = +e.target.value; update(); });
+$('pwr').addEventListener('click', () => { st.e = E_LIST.indexOf(4); st.p = P_LIST.indexOf(1.26); $('enr').value = st.e; $('pit').value = st.p; update(); });
+$('opt').addEventListener('click', () => { st.p = peakIndex(st.e); $('pit').value = st.p; update(); });
+$('play').addEventListener('click', () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; });
+$('again').addEventListener('click', () => { t = 0; hold = 0; if (!playing) drawTracks(); });
+const ro = new ResizeObserver(() => { if (D) { update(); drawTracks(); } });
+ro.observe(document.body);
+
+fetch('data.json').then(r => r.json()).then(init).catch(() => { $('latcap').textContent = 'Could not load the simulation results (data.json).'; });
+}
+</script>
+</body>
+</html>
