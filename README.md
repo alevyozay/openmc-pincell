@@ -5,7 +5,8 @@
 Simulations of a single fuel rod from a pressurised water reactor (PWR) with
 [OpenMC](https://openmc.org), a Monte Carlo neutron transport code. The project sweeps
 uranium enrichment and rod spacing, plots how k-infinity changes, renders videos of
-the physics, and serves the results as an interactive web page.
+the physics, and serves the results as an interactive web page. A second part puts
+264 of these rods together in a full [17×17 fuel assembly](#the-1717-fuel-assembly).
 
 ![Moderation explorer](movies/moderation_still.png)
 
@@ -24,10 +25,33 @@ What it shows:
 | `pincell_sweep.py` | k-infinity sweep over enrichment and pitch → `results/` graph and table |
 | `pincell_movie.py` | renders `movies/neutron_tracks.mp4` and `movies/moderation.mp4` |
 | `make_webapp_data.py` | precomputes the grid for the web app → `webapp/data.json` |
+| `assembly_17x17.py` | full 17×17 fuel assembly → `results_assembly/` maps and rod powers |
+| `make_assembly_data.py` | collects the assembly results for the web app → `webapp/assembly.json` |
 | `webapp/index.html` | the interactive explorer (static page, no server) |
 | `setup_and_run.sh` | one-command setup and run on Ubuntu / WSL |
 
 ![k-infinity sweep](results/k_inf_sweep.png)
+
+## The 17×17 fuel assembly
+
+`assembly_17x17.py` uses the same rods in a full assembly: 264 fuel rods, 24 guide tubes
+and 1 instrument tube, with reflective sides.
+
+![Rod power and slow-neutron flux in the assembly](results_assembly/assembly_maps.png)
+
+- **k-infinity = 1.3942 ± 0.0006** at 4% enrichment (fresh fuel, no boron, no control rods).
+- **Rods beside the water-filled tubes run hottest**, about 7% above average once symmetric
+  positions are averaged. Corner rods are coolest, about 10% below average.
+
+```bash
+python assembly_17x17.py --quick     # under a minute, noisier
+python assembly_17x17.py             # full run
+python make_assembly_data.py         # update the web app data
+```
+
+It is a 2D model without spacer grids or the water gap between assemblies. It uses hot
+data (fuel 900 K, water 565 K). The pin-cell runs use OpenMC's room-temperature default,
+so the two k values are not directly comparable.
 
 Built by Alev Yozay, energy technology student at LUT University, with Claude as coding partner.
 
