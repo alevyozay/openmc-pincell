@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pin-cell reactor explorer</title>
-<meta name="claude:search" content="An interactive explorer for a pressurised water reactor fuel pin, built on precomputed OpenMC Monte Carlo results. Move sliders for uranium enrichment and rod spacing to see the neutron multiplication factor, a glowing heat map of slow neutrons in a 3 by 3 fuel lattice, and the moderation curve. A second panel animates real neutron histories slowing down in water. Dark reactor-pool look with Cherenkov blue and fuel orange.">
+<meta name="claude:search" content="An interactive explorer for a pressurised water reactor fuel pin, built on precomputed OpenMC Monte Carlo results. Move sliders for uranium enrichment and rod spacing to see the neutron multiplication factor, a glowing heat map of slow neutrons in a 3 by 3 fuel lattice, and the moderation curve. A second panel animates real neutron histories slowing down in water. A third shows a full 17 by 17 fuel assembly with the power of every rod. Dark reactor-pool look with Cherenkov blue and fuel orange.">
+<meta name="description" content="From one PWR fuel rod to a full 17x17 fuel assembly, simulated with OpenMC. Interactive.">
+<meta property="og:title" content="From one fuel rod to a full fuel assembly">
+<meta property="og:description" content="Interactive OpenMC results: change the enrichment and rod spacing, then tap any of 264 rods to see its power.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://alevyozay.github.io/openmc-pincell/webapp/">
+<meta property="og:image" content="https://alevyozay.github.io/openmc-pincell/results_assembly/assembly_maps.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;600&display=swap">
 <style>
@@ -26,6 +32,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-of
 <style>
 header{background:radial-gradient(120% 140% at 20% 0%,#0d3a57 0%,var(--bg) 60%)}
 header h1{font-size:clamp(32px,4.6vw,52px);font-weight:800}
+a{color:var(--blue)}
 header p{color:var(--mute);max-width:68ch;margin:12px 0 0}
 .lab{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start;margin-top:clamp(20px,3vw,36px)}
 @media(max-width:860px){.lab{grid-template-columns:minmax(0,1fr)}}
@@ -50,7 +57,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--blue)}
 <header class="band">
  <div class="wrap">
   <h1>Pin-cell reactor explorer</h1>
-  <p>One fuel rod from a pressurised water reactor, simulated with the OpenMC Monte Carlo code. Change the uranium enrichment and the spacing between rods, and watch how the water around them decides whether the chain reaction grows.</p>
+  <p>One fuel rod from a pressurised water reactor, simulated with the OpenMC Monte Carlo code. Change the uranium enrichment and the spacing between rods, and watch how the water around them decides whether the chain reaction grows. Then see what happens when 264 rods sit together in <a href="#assembly">a full fuel assembly</a>.</p>
   <div class="lab">
    <div><div class="stage"><canvas id="lat"></canvas></div><p class="cap" id="latcap">Slow-neutron flux across the fuel lattice; the dashed square is the one simulated cell. Bright = many slow neutrons (water), dark = fuel absorbing them.</p></div>
    <div class="ctl">
@@ -101,6 +108,41 @@ input[type=range]{width:100%;height:44px;accent-color:var(--blue)}
 </section>
 
 <style>
+.asm h2{font-size:clamp(28px,3.4vw,40px);font-weight:800}
+.asm .two{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+.asm p{color:var(--mute);max-width:70ch}
+#rods{width:100%;aspect-ratio:1;display:block;touch-action:manipulation}
+#rods g{cursor:pointer}#rods text{font:600 3.6px Inter,sans-serif;fill:#bfe6ff;text-anchor:middle;pointer-events:none}
+#fluxbox{position:relative;aspect-ratio:1}#fluxbox img{width:100%;height:100%;display:block}
+#mark{position:absolute;border:2px solid #fff;border-radius:50%;width:5.88%;height:5.88%}
+.pow{height:12px;border-radius:6px;flex:1 1 160px;background:linear-gradient(90deg,#781c6d,#a52c60,#cf4446,#ed6925,#fb9b06,#fcffa4)}
+.asmread{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px 32px;margin-top:20px;padding:18px 20px;background:var(--deep);border:1px solid var(--line);border-radius:16px}
+.asmread b{display:block;font-family:Archivo,sans-serif;font-weight:800;font-size:clamp(28px,3.6vw,40px);line-height:1.1}
+.asmread span{color:var(--mute);font-size:15px}
+#aslide{max-width:420px}
+</style>
+<section class="band asm" id="assembly">
+ <div class="wrap">
+  <h2>From one rod to a full fuel assembly</h2>
+  <p>A real reactor bundles its rods into assemblies. This one has 264 fuel rods, 24 guide tubes for control rods and one instrument tube, all simulated together in OpenMC. Tap any rod to see its power.</p>
+  <div class="ctl" id="aslide" hidden><label for="aenr">Uranium-235 enrichment <b id="aenrv"></b></label><input type="range" id="aenr" min="0" max="0" step="1" value="0"></div>
+  <div class="two">
+   <div><div class="box"><svg id="rods" viewBox="-1 -1 172 172" role="group" aria-label="Map of the 17 by 17 fuel assembly, coloured by rod power"></svg></div>
+    <div class="bar"><span id="plo"></span><span class="pow"></span><span id="phi"></span></div>
+    <div class="bar"><button id="hot" type="button">Hottest rod</button><button id="cool" type="button">Coolest rod</button></div>
+    <div class="asmread" aria-live="polite"><div><b id="rp"></b><span id="rt"></span></div></div></div>
+   <div><div class="box" id="fluxbox"><img src="assembly_flux.png" alt="Slow-neutron flux across the assembly. It is brightest in the water-filled guide tubes and darkest in the corner rods."><div id="mark"></div></div>
+    <p class="cap">Slow neutrons in the same assembly, 4% enrichment. Bright spots are the water-filled tubes. The white ring follows the rod you pick.</p>
+    <div class="asmread">
+   <div><b id="ak"></b><span>neutrons per neutron in the last generation, for endless fresh assemblies with no boron or control rods</span></div>
+  </div></div>
+  </div>
+  <p style="margin-top:18px">The tubes hold water and no fuel, so neutrons slow down there and the rods next to them run hotter. The corner rods sit furthest from any tube and stay coolest. Single-rod values carry about 1% random noise.</p>
+  <p class="cap" id="ameth"></p>
+ </div>
+</section>
+
+<style>
 .how{background:var(--bg)}
 .how .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:clamp(18px,3vw,36px)}
 .how h3{font-family:Archivo,sans-serif;font-size:20px;margin:0 0 6px}
@@ -113,9 +155,9 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line);margin-
   <div class="cols">
    <div><h3>Why water is the safety lever</h3><p>Fission neutrons are born fast; U-235 splits best with slow ones, and hydrogen in water slows them. Too little water and neutrons stay fast; too much and the water itself starts absorbing them, so <strong>k rises, peaks and falls</strong>. Real PWRs sit on the left side: if water boils away, k drops and the reaction slows itself.</p></div>
    <div><h3>What k-infinity means</h3><p>k is the number of neutrons in one generation per neutron in the last, for an endless lattice with no leakage and no control rods or boron. k above 1 means the reaction grows. A real core uses boron and control rods to hold the whole reactor at exactly k = 1.</p></div>
-   <div><h3>How the numbers were made</h3><p id="meth">Each point is a full OpenMC eigenvalue run of a UO₂ pin with Zircaloy cladding in water at 565 K, with reflective walls. Uncertainties shown are 1σ. Results are precomputed, so this page works offline.</p></div>
+   <div><h3>How the numbers were made</h3><p id="meth">Each point is a full OpenMC eigenvalue run of a UO₂ pin with zirconium cladding in water, with reflective walls. Uncertainties shown are 1σ. Results are precomputed, so this page works offline.</p></div>
   </div>
-  <footer>Built by Alev Yozay, energy technology student at LUT University, with OpenMC and Python.</footer>
+  <footer>Built by Alev Yozay, energy technology student at LUT University, with OpenMC and Python, and help from Claude. <a href="https://github.com/alevyozay/openmc-pincell">Code and results on GitHub</a>.</footer>
  </div>
 </section>
 
@@ -325,7 +367,7 @@ function init(data) {
   $('enr').max = E_LIST.length - 1; $('pit').max = P_LIST.length - 1;
   st.e = Math.max(0, E_LIST.indexOf(4)); st.p = Math.max(0, P_LIST.indexOf(1.26));
   $('enr').value = st.e; $('pit').value = st.p;
-  $('meth').textContent = `Each point is a full ${D.meta.code} eigenvalue run (${D.meta.particles.toLocaleString('en')} neutrons × ${D.meta.batches} batches) of a UO₂ pin with Zircaloy cladding in water at 565 K, reflective walls, ${D.meta.library || 'ENDF/B'} nuclear data. Uncertainties are 1σ. Results are precomputed, so the page needs no server.`;
+  $('meth').textContent = `Each point is a full ${D.meta.code} eigenvalue run (${D.meta.particles.toLocaleString('en')} neutrons × ${D.meta.batches} batches) of a UO₂ pin with zirconium cladding, reflective walls, water at its hot operating density (0.74 g/cm³), and room-temperature ${D.meta.library || 'ENDF/B'} nuclear data. The assembly run uses hot fuel and water data instead, so its k is not directly comparable. Uncertainties are 1σ. Results are precomputed, so the page needs no server.`;
   prepTracks(); update(); drawTracks();
   requestAnimationFrame(loop);
 }
@@ -338,6 +380,41 @@ $('play').addEventListener('click', () => { playing = !playing; $('play').textCo
 $('again').addEventListener('click', () => { t = 0; hold = 0; if (!playing) drawTracks(); });
 const ro = new ResizeObserver(() => { if (D) { update(); drawTracks(); } });
 ro.observe(document.body);
+
+/* ---------- fuel assembly ---------- */
+let A, ac = 0, sel = 0;
+const NS = 17, kindName = ['Fuel rod', 'Guide tube', 'Instrument tube'];
+function drawAssembly() {
+  const c = A.cases[ac], f = c.power.filter((_, i) => !A.kind[i]), lo = Math.min(...f), hi = Math.max(...f);
+  $('rods').innerHTML = `<rect x="-1" y="-1" width="172" height="172" fill="#0b3050"/>` + c.power.map((p, i) => {
+    const x = i % NS * 10 + 5, y = Math.floor(i / NS) * 10 + 5, kd = A.kind[i];
+    const col = ramp(STOPS, 0.45 + 0.55 * (p - lo) / (hi - lo)).map(Math.round);
+    return `<g data-i="${i}"><rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="transparent"/><circle cx="${x}" cy="${y}" r="${kd ? 4.6 : 3.9}" fill="${kd ? '#0e4a70' : `rgb(${col})`}" stroke="${i === sel ? '#fff' : '#8b95a1'}" stroke-width="${i === sel ? 1.2 : 0.4}"/>${kd ? `<text x="${x}" y="${y + 1.3}">${kd === 1 ? 'GT' : 'IT'}</text>` : ''}</g>`;
+  }).join('');
+  $('plo').textContent = `${lo.toFixed(2)}× average`; $('phi').textContent = `${hi.toFixed(2)}×`;
+  const row = Math.floor(sel / NS), col = sel % NS, kd = A.kind[sel];
+  $('mark').style.cssText = `left:${col / NS * 100}%;top:${row / NS * 100}%`;
+  $('rp').textContent = kd ? 'No fuel here' : `${c.power[sel].toFixed(2)}× average power`;
+  const d = Math.min(...A.kind.map((k, i) => k ? Math.hypot(Math.floor(i / NS) - row, i % NS - col) : 99));
+  $('rt').textContent = `${kindName[kd]}, row ${row + 1}, column ${col + 1}. ` + (kd ? (kd === 1 ? 'Control rods slide in here.' : 'In a real reactor, neutron detectors go here.') + ' In this model it holds only water.' : d <= 1 ? 'Right beside a water-filled tube.' : d < 1.5 ? 'Diagonal to a water-filled tube.' : 'Not next to any tube.');
+  $('ak').textContent = `k∞ = ${c.k.toFixed(4)} ± ${c.s.toFixed(4)}`;
+  $('aenrv').textContent = c.e.toFixed(1) + '%';
+  $('ameth').textContent = `${c.e}% enriched UO₂, 1.26 cm spacing, fuel at 900 K, cladding at 600 K, water at 565 K. ${c.particles.toLocaleString('en')} neutrons × ${c.batches} batches (first ${c.inactive} discarded). 2D model without spacer grids or the water gap between assemblies. Uncertainties are 1σ.`;
+}
+function extreme(sign) {
+  let best = -1;
+  A.cases[ac].power.forEach((p, i) => { if (!A.kind[i] && (best < 0 || sign * p > sign * A.cases[ac].power[best])) best = i; });
+  sel = best; drawAssembly();
+}
+$('rods').addEventListener('click', e => { const g = e.target.closest('g[data-i]'); if (g) { sel = +g.dataset.i; drawAssembly(); } });
+$('hot').addEventListener('click', () => extreme(1));
+$('cool').addEventListener('click', () => extreme(-1));
+$('aenr').addEventListener('input', e => { ac = +e.target.value; drawAssembly(); });
+fetch('assembly.json').then(r => r.json()).then(d => {
+  A = d; ac = Math.max(0, d.cases.findIndex(c => c.e === 4));
+  $('aenr').max = d.cases.length - 1; $('aenr').value = ac; $('aslide').hidden = d.cases.length < 2;
+  extreme(1);
+}).catch(() => { $('ameth').textContent = 'Could not load the assembly results (assembly.json).'; });
 
 fetch('data.json').then(r => r.json()).then(init).catch(() => { $('latcap').textContent = 'Could not load the simulation results (data.json).'; });
 }
