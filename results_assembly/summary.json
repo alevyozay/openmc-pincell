@@ -1,0 +1,25 @@
+{
+  "enrichment": 4.0,
+  "pitch": 1.26,
+  "fuel_temp": 900.0,
+  "clad_temp": 600.0,
+  "water_temp": 565.0,
+  "particles": 20000,
+  "batches": 150,
+  "inactive": 30,
+  "seed": 1,
+  "quick": false,
+  "out": "results_assembly",
+  "openmc": "0.16.0",
+  "k_inf": 1.394202958890256,
+  "k_std": 0.0006386351555894901,
+  "fuel_rods": 264,
+  "guide_tubes": 24,
+  "peak_rod_power": 1.0876132572674158,
+  "peak_rod_std": 0.008879596343520774,
+  "peak_rod_row_col": [
+    14,
+    5
+  ],
+  "min_rod_power": 0.8908811788136852
+}
